@@ -18,7 +18,8 @@ Every feature goes through the same slash commands. Each command ends by naming 
 
 - `<feature>`: kebab-case feature name, for example `agent-assignment`. Resolve it in this order:
   1. the command's argument
-  2. the current branch `feat/<feature>`, or a worktree branch named `<feature>-ui` / `<feature>-api`
+  2. the current branch `feat/<feature>`, or a worktree branch named `worktree-<feature>-ui` /
+     `worktree-<feature>-api`
   3. on `main` or a `demo/*` branch only: the demo feature `support-requests`
   4. otherwise ask
 - `<request>`: the business request file name without `.md`. Resolve it in this order:
@@ -51,8 +52,11 @@ evidence still use `<feature>`.
 1. Commit the feature docs on `feat/<feature>` first. Worktrees only see committed files.
 2. `claude --worktree <feature>-ui` → `/build-ui <feature>`, and
    `claude --worktree <feature>-api` → `/build-api <feature>`.
-3. When both are done, in the main checkout on `feat/<feature>`: merge both worktree branches,
-   run `npm run check` and `npx playwright test`, then continue with `/e2e-headed`.
+   Claude Code puts each worktree in `.claude/worktrees/<name>/` on a branch named
+   `worktree-<name>`, so the branches are `worktree-<feature>-ui` and `worktree-<feature>-api`.
+3. When both are done, in the main checkout on `feat/<feature>`: merge `worktree-<feature>-ui`
+   and `worktree-<feature>-api`, run `npm run check` and `npx playwright test`, then continue
+   with `/e2e-headed`.
 
 ## Commit rules
 

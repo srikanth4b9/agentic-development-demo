@@ -12,7 +12,7 @@ Implement the API layer of a planned feature. Arguments: $ARGUMENTS (first word 
 ## 0. Check the workspace (stop if it fails)
 
 - `git worktree list` and `git branch --show-current`: you should be in a worktree
-  (`claude --worktree <feature>-api`), not on `main`.
+  (`claude --worktree <feature>-api`, branch `worktree-<feature>-api`), not on `main`.
 - `docs/plans/<request>.plan.md` must exist here. If it doesn't, the docs weren't committed
   before the worktree was created. Tell the user to commit them on `feat/<feature>` and recreate
   the worktree.
@@ -36,5 +36,5 @@ modify UI components. Write tests first. Run `npm run check` and commit with
 ## 2. Report
 
 What's done, the hooks you exported (so `/build-ui` can use them), and the merge step: when both worktrees are done, merge
-`<feature>-ui` and `<feature>-api` into `feat/<feature>` in the main checkout, run
+`worktree-<feature>-ui` and `worktree-<feature>-api` into `feat/<feature>` in the main checkout, run
 `npm run check` and `npx playwright test`, then `/e2e-headed`.
