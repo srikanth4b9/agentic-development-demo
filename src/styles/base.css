@@ -18,7 +18,9 @@ body {
 h1,
 h2,
 h3,
-p {
+p,
+dl,
+dd {
   margin: 0;
 }
 
@@ -56,6 +58,13 @@ p {
   gap: var(--space-2);
 }
 
+/* Semantic list without bullets or indentation; combine with .stack for spacing. */
+.list-reset {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
 .row {
   display: flex;
   flex-wrap: wrap;
@@ -79,6 +88,10 @@ p {
 
 .text-sm {
   font-size: var(--font-size-sm);
+}
+
+.text-md {
+  font-size: var(--font-size-md);
 }
 
 .page-title {
