@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Button, EmptyState, ErrorState, LoadingState } from '../../components/ui';
 import { CreateRequestDialog } from './CreateRequestDialog';
 import { useSupportRequests } from './hooks';
@@ -13,6 +13,8 @@ export function SupportRequestDashboard() {
   const [status, setStatus] = useState<StatusFilter>('all');
   const [dialogOpen, setDialogOpen] = useState(false);
   const [announcement, setAnnouncement] = useState('');
+  const [focusHeaderRequest, setFocusHeaderRequest] = useState(0);
+  const headerRef = useRef<HTMLElement>(null);
 
   const debouncedSearch = useDebouncedValue(search.trim(), 300);
   const query = useSupportRequests({ search: debouncedSearch, status });
@@ -26,7 +28,16 @@ export function SupportRequestDashboard() {
   const handleCreated = (request: SupportRequest) => {
     setDialogOpen(false);
     setAnnouncement(`Request ${request.id} created`);
+    setFocusHeaderRequest((n) => n + 1);
   };
+
+  // After a create, focus the header "New request" button. The empty-state button that may
+  // have opened the dialog disappears once the list refetches. Runs after Dialog's own
+  // focus-return cleanup, so it wins.
+  useEffect(() => {
+    if (focusHeaderRequest === 0) return;
+    headerRef.current?.querySelector('button')?.focus();
+  }, [focusHeaderRequest]);
 
   const clearFilters = () => {
     setSearch('');
@@ -34,11 +45,15 @@ export function SupportRequestDashboard() {
   };
 
   const count = query.data?.items.length;
-  const countText = count === undefined ? '' : `${count} ${count === 1 ? 'request' : 'requests'}`;
+  const countText = query.isFetching
+    ? 'Loading requests…'
+    : count === undefined
+      ? ''
+      : `${count} ${count === 1 ? 'request' : 'requests'}`;
 
   return (
     <div className="stack">
-      <header className="row row--between">
+      <header ref={headerRef} className="row row--between">
         <h1 className="page-title">Support Requests</h1>
         <Button onClick={openDialog}>New request</Button>
       </header>

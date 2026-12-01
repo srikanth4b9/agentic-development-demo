@@ -90,6 +90,10 @@ dd {
   font-size: var(--font-size-sm);
 }
 
+.text-md {
+  font-size: var(--font-size-md);
+}
+
 .page-title {
   font-size: var(--font-size-xl);
   font-weight: var(--font-weight-bold);

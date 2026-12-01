@@ -141,6 +141,49 @@ describe('SupportRequestDashboard', () => {
     expect(screen.getByRole('dialog', { name: 'New request' })).toBeInTheDocument();
   });
 
+  it('returns focus to the header New request after creating from the empty state', async () => {
+    let created = false;
+    fetchMock.mockImplementation((_input, init) => {
+      if (init?.method === 'POST') {
+        created = true;
+        return Promise.resolve(json(201, { ...vpn, id: 'REQ-1025' }));
+      }
+      return Promise.resolve(
+        json(200, created ? full : { items: [], stats: { total: 0, open: 0, resolved: 0 } }),
+      );
+    });
+    const user = userEvent.setup();
+    renderWithClient(<SupportRequestDashboard />);
+    await screen.findByText('No support requests yet');
+    const [headerButton, emptyStateButton] = screen.getAllByRole('button', {
+      name: 'New request',
+    });
+
+    await user.click(emptyStateButton!);
+    await user.type(screen.getByRole('textbox', { name: 'Title' }), 'New laptop');
+    await user.type(screen.getByRole('textbox', { name: 'Description' }), 'For the new hire.');
+    await user.click(screen.getByRole('button', { name: 'Create request' }));
+
+    await screen.findByRole('list', { name: 'Support requests' });
+    expect(emptyStateButton).not.toBeInTheDocument();
+    expect(headerButton).toHaveFocus();
+  });
+
+  it('announces loading while a new filter is fetched', async () => {
+    serve(
+      (p) => (p.get('status') === 'resolved' ? new Promise(() => {}) : json(200, full)) as Response,
+    );
+    const user = userEvent.setup();
+    renderWithClient(<SupportRequestDashboard />);
+    await screen.findByRole('list', { name: 'Support requests' });
+
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Status' }), 'Resolved');
+
+    await waitFor(() =>
+      expect(screen.getByRole('status', { name: '' })).toHaveTextContent('Loading requests…'),
+    );
+  });
+
   it('shows the error and retries on Try again', async () => {
     fetchMock.mockResolvedValueOnce(
       json(500, {

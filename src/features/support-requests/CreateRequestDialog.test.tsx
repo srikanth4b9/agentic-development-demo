@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { renderWithClient } from '../../test/renderWithClient';
 import { CreateRequestDialog } from './CreateRequestDialog';
@@ -122,6 +122,23 @@ describe('CreateRequestDialog', () => {
 
     const button = await screen.findByRole('button', { name: 'Creating…' });
     expect(button).toBeDisabled();
+  });
+
+  it('cannot be closed while saving, so the result is never lost', async () => {
+    let respond: (r: Response) => void = () => {};
+    fetchMock.mockReturnValue(new Promise<Response>((resolve) => (respond = resolve)));
+    const { user, onClose, onCreated } = setup();
+    await fillValid(user);
+    await user.click(submitButton());
+    await screen.findByRole('button', { name: 'Creating…' });
+
+    expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+    fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+    fireEvent.click(screen.getByRole('dialog'));
+    expect(onClose).not.toHaveBeenCalled();
+
+    respond(json(201, created));
+    await waitFor(() => expect(onCreated).toHaveBeenCalledWith(created));
   });
 
   it('sends trimmed values and reports the created request', async () => {

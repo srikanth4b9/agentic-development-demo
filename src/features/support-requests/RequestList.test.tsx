@@ -26,7 +26,7 @@ describe('RequestList', () => {
     render(<RequestList items={[request]} />);
 
     const item = screen.getByRole('listitem');
-    expect(within(item).getByRole('heading', { level: 3, name: 'VPN is down' })).toBeVisible();
+    expect(within(item).getByRole('heading', { level: 2, name: 'VPN is down' })).toBeVisible();
     expect(within(item).getByText('REQ-1001')).toBeVisible();
     expect(within(item).getByText('Ana Silva')).toBeVisible();
     expect(within(item).getByText(formatCreatedAt(request.createdAt))).toBeVisible();

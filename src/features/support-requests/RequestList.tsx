@@ -17,7 +17,7 @@ function RequestCard({ request }: { request: SupportRequest }) {
     <Card as="li" padding="sm">
       <article className="stack stack--sm">
         <div className="row row--between">
-          <h3>{request.title}</h3>
+          <h2 className="text-md">{request.title}</h2>
           <div className="row">
             <Badge tone={PRIORITY_TONES[request.priority]}>
               <span className="visually-hidden">Priority: </span>

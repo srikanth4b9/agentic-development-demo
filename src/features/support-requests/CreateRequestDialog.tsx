@@ -36,18 +36,35 @@ export interface CreateRequestDialogProps {
 }
 
 export function CreateRequestDialog({ open, onClose, onCreated }: CreateRequestDialogProps) {
+  const mutation = useCreateSupportRequest();
+
+  // While saving, Cancel, Escape and the backdrop do nothing, so the result is never lost
+  // and the user cannot resubmit a duplicate.
+  const close = () => {
+    if (mutation.isPending) return;
+    mutation.reset();
+    onClose();
+  };
+
+  const handleCreated = (request: SupportRequest) => {
+    mutation.reset();
+    onCreated(request);
+  };
+
   return (
-    <Dialog open={open} title="New request" onClose={onClose}>
+    <Dialog open={open} title="New request" onClose={close}>
       {/* Rendered only while open, so every open starts with a fresh form. */}
-      <CreateRequestForm onCancel={onClose} onCreated={onCreated} />
+      <CreateRequestForm mutation={mutation} onCancel={close} onCreated={handleCreated} />
     </Dialog>
   );
 }
 
 function CreateRequestForm({
+  mutation,
   onCancel,
   onCreated,
 }: {
+  mutation: ReturnType<typeof useCreateSupportRequest>;
   onCancel: () => void;
   onCreated: (request: SupportRequest) => void;
 }) {
@@ -59,7 +76,6 @@ function CreateRequestForm({
   const [clientErrors, setClientErrors] = useState<FieldErrors>({});
   const [focusRequest, setFocusRequest] = useState(0);
   const formRef = useRef<HTMLFormElement>(null);
-  const mutation = useCreateSupportRequest();
 
   const serverFieldErrors = mutation.error?.fieldErrors;
   const errors: FieldErrors = serverFieldErrors ?? clientErrors;
@@ -133,7 +149,7 @@ function CreateRequestForm({
       />
       {generalError && <ErrorState title="Could not create the request" message={generalError} />}
       <div className="row row--between">
-        <Button variant="secondary" onClick={onCancel}>
+        <Button variant="secondary" onClick={onCancel} disabled={mutation.isPending}>
           Cancel
         </Button>
         <Button type="submit" disabled={mutation.isPending}>
