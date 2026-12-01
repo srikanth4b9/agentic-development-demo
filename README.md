@@ -79,28 +79,42 @@ Hooks are written in Node (not bash + jq) so they run unchanged on Windows, macO
 
 Long prompts are saved as project skills, so each step of the workflow is one command.
 
-| Step            | Command                         | What it does                                                           |
-| --------------- | ------------------------------- | ---------------------------------------------------------------------- |
-| Requirements    | `/grill-me <requirements file>` | Questions the request, recommends defaults, writes acceptance criteria |
-| Plan            | `/plan-feature`                 | Superpowers brainstorming + task-by-task plan, no code                 |
-| Design          | `/figma-map <figma-frame-url>`  | Maps a Figma frame to existing components and tokens                   |
-| Build (UI)      | `/build-ui`                     | UI layer in its own worktree, tests first _(typed only)_               |
-| Build (API)     | `/build-api`                    | API client and TanStack Query hooks in its own worktree _(typed only)_ |
-| Orchestrate     | `/deliver-feature`              | Plan → parallel build → tests → review → draft PR _(typed only)_       |
-| Review          | `/evidence-review [path]`       | Severity-ranked review in the read-only `code-reviewer` subagent       |
-| Parallel review | `/parallel-review [path]`       | Architecture, accessibility and testing reviews in parallel            |
-| Feature review  | `/feature-review <folder>`      | Checklist review of a feature folder                                   |
+| Step            | Command                         | What it does                                                            |
+| --------------- | ------------------------------- | ----------------------------------------------------------------------- |
+| Requirements    | `/grill-me <requirements file>` | Questions the request, recommends defaults, writes acceptance criteria  |
+| Plan            | `/plan-feature`                 | Superpowers brainstorming + task-by-task plan, no code                  |
+| Design          | `/figma-map <figma-frame-url>`  | Maps a Figma frame to existing components and tokens                    |
+| Build (UI)      | `/build-ui`                     | UI layer in its own worktree, tests first _(typed only)_                |
+| Build (API)     | `/build-api`                    | API client and TanStack Query hooks in its own worktree _(typed only)_  |
+| Orchestrate     | `/deliver-feature`              | Plan → parallel build → tests → review → draft PR _(typed only)_        |
+| Debug           | `/debug-bug <bug> [scope]`      | Failing test first, scoped fix in a bug worktree, review _(typed only)_ |
+| Review          | `/evidence-review [path]`       | Severity-ranked review in the read-only `code-reviewer` subagent        |
+| Parallel review | `/parallel-review [path]`       | Architecture, accessibility and testing reviews in parallel             |
+| Feature review  | `/feature-review <folder>`      | Checklist review of a feature folder                                    |
 
 Commands marked _typed only_ change and commit code, so Claude never starts them on its own.
 The others also run automatically when you ask in plain words (for example, "review this before
 the PR").
 
+### Debugging one bug in isolation
+
+```bash
+claude --worktree fix-filter-reset    # isolated checkout and branch for this bug only
+/debug-bug Status filter resets after search. Scope: src/features/support-requests
+```
+
+The skill agrees the allowed paths, writes a failing test that reproduces the bug, makes the
+smallest fix inside that scope, runs the focused tests and then `npm run check`, and has the
+`code-reviewer` subagent check the diff before committing. To throw the attempt away, remove
+the worktree.
+
 ### Parallel work with worktrees
 
 ```bash
-claude --worktree support-ui     # terminal 1, then: /build-ui
-claude --worktree support-api    # terminal 2, then: /build-api
-git worktree list                # terminal 3: show both checkouts
+claude --worktree support-requests-ui    # terminal 1, then: /build-ui support-requests
+claude --worktree support-requests-api   # terminal 2, then: /build-api support-requests
+git worktree list                        # terminal 3: show both checkouts
+# branches: worktree-support-requests-ui and worktree-support-requests-api
 ```
 
 ## Demo flow

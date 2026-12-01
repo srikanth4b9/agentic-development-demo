@@ -1,10 +1,12 @@
 // Support Desk DS Builder — Figma plugin (development plugin, run locally).
 // Creates in the current Figma file:
-//   • Variable collection "Support Desk DS" (colors, spacing, radius) with WEB code syntax = CSS vars
-//   • Text styles (Display, Heading, Title, Body, Label, Caption)
+//   • Variable collection "Support Desk DS" (colors incl. overlay, spacing, radius, font family,
+//     font sizes, font weights, line-height) with WEB code syntax = CSS vars
+//   • Text styles (Display, Heading, Title, Body, Label, Caption) bound to the font variables
+//   • Effect styles: Shadow/sm, Shadow/md, Focus/ring
 //   • Pages: Foundations, Components, Screens
-//   • Components: Button, Badge, Text Field, Select, Stat Card, Request Card, Empty State,
-//     Error State, Dialog / New Request
+//   • Components: Button (Variant × Size × State), Badge, Text Field, Text Area, Select (each with
+//     a Focus state), Stat Card, Request Card, Empty State, Error State, Dialog / New Request
 //   • Screens: Support Requests Dashboard, New Request Dialog, Dashboard — Empty, Dashboard — Error
 // Re-running replaces the three pages and the variable collection (other pages are untouched).
 // Keep TOKENS in sync with design/tokens.json and src/styles/tokens.css.
@@ -22,6 +24,7 @@ const TOKENS = {
     'color/primary-hover': '#2744b8',
     'color/primary-contrast': '#ffffff',
     'color/focus-ring': '#6b8cff',
+    'color/overlay': '#0f172a73',
     'tone/neutral-bg': '#eef1f6',
     'tone/neutral-fg': '#3a4560',
     'tone/info-bg': '#e0ebff',
@@ -45,7 +48,34 @@ const TOKENS = {
     'space/7': 48,
   },
   radius: { 'radius/sm': 6, 'radius/md': 10, 'radius/lg': 16, 'radius/pill': 999 },
+  fontSize: {
+    'font/size-xs': 12,
+    'font/size-sm': 14,
+    'font/size-md': 16,
+    'font/size-lg': 20,
+    'font/size-xl': 28,
+  },
+  fontWeight: {
+    'font/weight-regular': 400,
+    'font/weight-medium': 500,
+    'font/weight-semibold': 600,
+    'font/weight-bold': 700,
+  },
 };
+
+// Effect styles: [name, effects, description]. Shadow color = #0f172a at the given alpha.
+const SHADOW_RGB = { r: 15 / 255, g: 23 / 255, b: 42 / 255 };
+function dropShadow(y, blur, alpha, spread = 0) {
+  return {
+    type: 'DROP_SHADOW',
+    color: Object.assign({ a: alpha }, SHADOW_RGB),
+    offset: { x: 0, y },
+    radius: blur,
+    spread,
+    visible: true,
+    blendMode: 'NORMAL',
+  };
+}
 
 const TEXT_STYLES = [
   ['Display/28 Bold', 28, 'Bold', 36],
@@ -64,11 +94,16 @@ const COLLECTION = 'Support Desk DS';
 
 /** @type {Record<string, Variable>} */ const V = {};
 /** @type {Record<string, TextStyle>} */ const S = {};
+/** @type {Record<string, EffectStyle>} */ const E = {};
 
 // ---------------------------------------------------------------- helpers
+/** '#rrggbb' -> RGB, '#rrggbbaa' -> RGBA (0–1 channels). */
 function hexToRgb(hex) {
-  const n = parseInt(hex.slice(1), 16);
-  return { r: ((n >> 16) & 255) / 255, g: ((n >> 8) & 255) / 255, b: (n & 255) / 255 };
+  const h = hex.slice(1);
+  const ch = (i) => parseInt(h.slice(i, i + 2), 16) / 255;
+  const rgb = { r: ch(0), g: ch(2), b: ch(4) };
+  if (h.length === 8) rgb.a = ch(6);
+  return rgb;
 }
 
 function paint(varName) {
@@ -171,6 +206,15 @@ function variants(components, page, name, x, y) {
   return set;
 }
 
+/** Find a variant in a component set by its full name, or fail loudly. */
+function variant(set, name) {
+  const c = set.children.find((n) => n.name === name);
+  if (!c) throw new Error(`Variant "${name}" not found in ${set.name}`);
+  return c;
+}
+
+const BUTTON = (v) => `Variant=${v}, Size=md, State=Default`;
+
 function setText(instance, index, chars) {
   const texts = instance.findAll((n) => n.type === 'TEXT');
   if (texts[index]) texts[index].characters = chars;
@@ -197,30 +241,84 @@ async function createVariables() {
     make(n, 'COLOR', hexToRgb(hex), ['ALL_FILLS', 'STROKE_COLOR']);
   for (const [n, px] of Object.entries(TOKENS.space)) make(n, 'FLOAT', px, ['GAP', 'WIDTH_HEIGHT']);
   for (const [n, px] of Object.entries(TOKENS.radius)) make(n, 'FLOAT', px, ['CORNER_RADIUS']);
+  make('font/family', 'STRING', 'Inter', ['FONT_FAMILY']);
+  for (const [n, px] of Object.entries(TOKENS.fontSize)) make(n, 'FLOAT', px, ['FONT_SIZE']);
+  for (const [n, w] of Object.entries(TOKENS.fontWeight)) make(n, 'FLOAT', w, ['FONT_WEIGHT']);
+  // Unitless CSS multiplier; hidden from pickers because Figma line heights are pixels.
+  make('line-height', 'FLOAT', 1.5, []);
+  V['line-height'].description =
+    'Unitless CSS multiplier. Figma text styles use fixed pixel line heights.';
 }
 
 async function createTextStyles() {
   const existing = await figma.getLocalTextStylesAsync();
+  const sizeVar = { 12: 'xs', 14: 'sm', 16: 'md', 20: 'lg', 28: 'xl' };
   for (const [name, size, style, lineHeight] of TEXT_STYLES) {
     const s = existing.find((x) => x.name === name) || figma.createTextStyle();
     s.name = name;
     s.fontName = { family: 'Inter', style };
     s.fontSize = size;
     s.lineHeight = { unit: 'PIXELS', value: lineHeight };
+    s.setBoundVariable('fontSize', V[`font/size-${sizeVar[size]}`]);
+    s.setBoundVariable('fontFamily', V['font/family']);
     S[name] = s;
   }
 }
 
+async function createEffectStyles() {
+  const existing = await figma.getLocalEffectStylesAsync();
+  const focusRing = figma.variables.setBoundVariableForEffect(
+    Object.assign(dropShadow(0, 0, 1, 5), { showShadowBehindNode: false }),
+    'color',
+    V['color/focus-ring'],
+  );
+  const focusGap = Object.assign(dropShadow(0, 0, 1, 2), {
+    color: { r: 1, g: 1, b: 1, a: 1 },
+    showShadowBehindNode: false,
+  });
+  for (const [name, effects, description] of [
+    ['Shadow/sm', [dropShadow(1, 2, 0.06)], 'var(--shadow-sm) — cards'],
+    ['Shadow/md', [dropShadow(8, 24, 0.12)], 'var(--shadow-md) — dialogs'],
+    [
+      'Focus/ring',
+      [focusRing, focusGap],
+      ':focus-visible — 3px var(--color-focus-ring) outline, 2px offset (base.css). Spread needs clipsContent = true on the node.',
+    ],
+  ]) {
+    const s = existing.find((x) => x.name === name) || figma.createEffectStyle();
+    s.name = name;
+    s.effects = effects;
+    s.description = description;
+    E[name] = s;
+  }
+}
+
+/** Apply the focus ring. Shadow spread only renders on frames that clip content. */
+function focusRing(node) {
+  node.effectStyleId = E['Focus/ring'].id;
+  node.clipsContent = true;
+}
+
+/**
+ * Empty and reuse the three pages instead of creating new ones: the Figma Starter plan allows
+ * only 3 pages per file. A blank default page ("Page 1") is reused before creating one.
+ */
 async function resetPages() {
-  const old = figma.root.children.filter((p) => PAGE_NAMES.includes(p.name));
   const pages = {};
   for (const n of PAGE_NAMES) {
-    const p = figma.createPage();
-    p.name = n;
+    let p = figma.root.children.find((x) => x.name === n);
+    if (!p) {
+      p = figma.root.children.find(
+        (x) => /^Page \d+$/.test(x.name) && !PAGE_NAMES.includes(x.name) && x.children.length === 0,
+      );
+      if (!p) p = figma.createPage();
+      p.name = n;
+    }
+    await p.loadAsync();
+    for (const child of [...p.children]) child.remove();
     pages[n] = p;
   }
   await figma.setCurrentPageAsync(pages.Foundations);
-  for (const p of old) p.remove();
   return pages;
 }
 
@@ -299,6 +397,45 @@ async function buildFoundations(page) {
   root.appendChild(type);
   for (const [name] of TEXT_STYLES)
     type.appendChild(await text(`${name} — Support requests`, name));
+
+  add(root, await text('Type tokens', 'Heading/20 Bold'));
+  const typeTokens = frame('Type tokens', { gap: 'space/1' });
+  root.appendChild(typeTokens);
+  for (const name of Object.keys(V).filter((n) => n.startsWith('font/') || n === 'line-height')) {
+    const v = V[name];
+    const value = v.valuesByMode[Object.keys(v.valuesByMode)[0]];
+    typeTokens.appendChild(
+      await text(`${name} = ${value}  ·  ${v.codeSyntax.WEB}`, 'Body/14 Regular'),
+    );
+  }
+
+  // Elevation, focus & overlay
+  add(root, await text('Elevation, focus & overlay', 'Heading/20 Bold'));
+  const fx = frame('Elevation, focus & overlay', {
+    dir: 'HORIZONTAL',
+    gap: 'space/6',
+    pad: 'space/4',
+  });
+  root.appendChild(fx);
+  for (const [label, styleName, fillVar] of [
+    ['Shadow/sm · var(--shadow-sm)', 'Shadow/sm', 'color/surface'],
+    ['Shadow/md · var(--shadow-md)', 'Shadow/md', 'color/surface'],
+    ['Focus/ring · :focus-visible', 'Focus/ring', 'color/surface'],
+    ['color/overlay · var(--color-overlay)', null, 'color/overlay'],
+  ]) {
+    const box = frame(label, { pad: 'space/4', fill: fillVar, radius: 'radius/md' });
+    fixedWidth(box, 200);
+    if (styleName === 'Focus/ring') focusRing(box);
+    else if (styleName) box.effectStyleId = E[styleName].id;
+    box.appendChild(
+      await text(
+        label,
+        'Caption/12 Semibold',
+        fillVar === 'color/overlay' ? 'color/primary-contrast' : 'color/text',
+      ),
+    );
+    fx.appendChild(box);
+  }
 }
 
 // ---------------------------------------------------------------- components
@@ -309,31 +446,62 @@ async function buildComponents(page) {
   page.appendChild(title);
   y += 80;
 
-  // Button
+  // Button: Variant × Size × State (hover/disabled from ui.css, focus from base.css)
+  const BUTTON_VARIANTS = [
+    ['Primary', 'color/primary', 'color/primary-contrast', null, 'color/primary-hover'],
+    ['Secondary', 'color/surface', 'color/text', 'color/border-strong', 'color/surface-muted'],
+    ['Ghost', null, 'color/primary', null, 'tone/info-bg'],
+  ];
+  const BUTTON_SIZES = [
+    ['md', 'space/4', 'space/2', 'Label/14 Semibold'],
+    ['sm', 'space/3', 'space/1', 'Caption/12 Semibold'],
+  ];
+  const BUTTON_STATES = ['Default', 'Hover', 'Focus', 'Disabled'];
   const buttons = [];
-  for (const [name, bg, fg, stroke] of [
-    ['Primary', 'color/primary', 'color/primary-contrast', null],
-    ['Secondary', 'color/surface', 'color/text', 'color/border-strong'],
-    ['Ghost', null, 'color/primary', null],
-  ]) {
-    const c = layout(figma.createComponent(), {
-      name: `Variant=${name}`,
-      dir: 'HORIZONTAL',
-      gap: 'space/2',
-      padX: 'space/4',
-      padY: 'space/2',
-      radius: 'radius/md',
-      fill: bg,
-      stroke,
-      align: 'CENTER',
-    });
-    c.appendChild(await text('Button', 'Label/14 Semibold', fg));
-    c.description = 'src/components/ui/Button.tsx — <Button variant>';
-    buttons.push(c);
+  for (const [name, bg, fg, stroke, hover] of BUTTON_VARIANTS) {
+    for (const [size, padX, padY, style] of BUTTON_SIZES) {
+      for (const state of BUTTON_STATES) {
+        const c = layout(figma.createComponent(), {
+          name: `Variant=${name}, Size=${size}, State=${state}`,
+          dir: 'HORIZONTAL',
+          gap: 'space/2',
+          padX,
+          padY,
+          radius: 'radius/md',
+          fill: state === 'Hover' ? hover : bg,
+          stroke,
+          align: 'CENTER',
+        });
+        c.appendChild(await text('Button', style, fg));
+        if (state === 'Focus') {
+          if (bg) focusRing(c);
+          else {
+            // Ghost has no fill to cast the ring, so use a 3px outside stroke instead.
+            c.strokes = [paint('color/focus-ring')];
+            c.strokeWeight = 3;
+            c.strokeAlign = 'OUTSIDE';
+          }
+        }
+        if (state === 'Disabled') c.opacity = 0.6;
+        buttons.push(c);
+      }
+    }
   }
   C.button = variants(buttons, page, 'Button', 0, y);
+  // Grid: one row per variant × size, one column per state.
+  C.button.layoutMode = 'NONE';
+  const cellW = Math.max(...buttons.map((b) => b.width)) + 24;
+  const cellH = Math.max(...buttons.map((b) => b.height)) + 24;
+  buttons.forEach((b, i) => {
+    b.x = 24 + (i % BUTTON_STATES.length) * cellW;
+    b.y = 24 + Math.floor(i / BUTTON_STATES.length) * cellH;
+  });
+  C.button.resize(
+    24 + BUTTON_STATES.length * cellW,
+    24 + (buttons.length / BUTTON_STATES.length) * cellH,
+  );
   C.button.description =
-    'Maps to <Button variant="primary|secondary|ghost"> in src/components/ui/Button.tsx';
+    'Maps to <Button variant="primary|secondary|ghost" size="md|sm"> in src/components/ui/Button.tsx. Hover/Disabled from ui.css; Focus = :focus-visible ring (base.css).';
   y += C.button.height + 48;
 
   // Badge
@@ -357,60 +525,83 @@ async function buildComponents(page) {
     'Maps to <Badge tone> in src/components/ui/Badge.tsx. Status: Open=Warning, In progress=Accent, Resolved=Success. Priority: Low=Neutral, Medium=Info, High=Warning, Urgent=Danger.';
   y += C.badge.height + 48;
 
-  // Text Field
-  const fields = [];
-  for (const state of ['Default', 'Error']) {
-    const c = layout(figma.createComponent(), { name: `State=${state}`, gap: 'space/1' });
-    const box = frame('Input', {
+  // Text Field and Text Area (same chrome; the area's input is 96px tall)
+  for (const [key, setName, inputHeight, description] of [
+    [
+      'textField',
+      'Text Field',
+      null,
+      'Maps to <TextField label hint error> in src/components/ui/TextField.tsx',
+    ],
+    [
+      'textArea',
+      'Text Area',
+      96,
+      'Maps to <TextArea label hint error> in src/components/ui/TextField.tsx (min-height 96px).',
+    ],
+  ]) {
+    const fields = [];
+    for (const state of ['Default', 'Error', 'Focus']) {
+      const c = layout(figma.createComponent(), { name: `State=${state}`, gap: 'space/1' });
+      const box = frame('Input', {
+        dir: 'HORIZONTAL',
+        padX: 'space/3',
+        padY: 'space/2',
+        radius: 'radius/md',
+        fill: 'color/surface',
+        stroke: state === 'Error' ? 'tone/danger-fg' : 'color/border-strong',
+      });
+      box.appendChild(await text('Placeholder', 'Body/14 Regular', 'color/text-muted'));
+      add(c, await text('Label', 'Label/14 Medium'), box);
+      fixedWidth(c, 320);
+      if (inputHeight) {
+        // resize() resets sizing to FIXED, so set the height before stretching the width.
+        box.counterAxisSizingMode = 'FIXED';
+        box.resize(box.width, inputHeight);
+        box.counterAxisAlignItems = 'MIN';
+      }
+      fill(box);
+      if (state === 'Focus') focusRing(box);
+      c.appendChild(
+        state === 'Error'
+          ? await text('Error message', 'Caption/12 Regular', 'tone/danger-fg')
+          : await text('Hint text', 'Caption/12 Regular', 'color/text-muted'),
+      );
+      fields.push(c);
+    }
+    C[key] = variants(fields, page, setName, 0, y);
+    C[key].description = description;
+    y += C[key].height + 48;
+  }
+
+  // Select (Default / Focus)
+  const selects = [];
+  for (const state of ['Default', 'Focus']) {
+    const sel = layout(figma.createComponent(), { name: `State=${state}`, gap: 'space/1' });
+    const selBox = frame('Control', {
       dir: 'HORIZONTAL',
       padX: 'space/3',
       padY: 'space/2',
       radius: 'radius/md',
       fill: 'color/surface',
-      stroke: state === 'Error' ? 'tone/danger-fg' : 'color/border-strong',
+      stroke: 'color/border-strong',
+      justify: 'SPACE_BETWEEN',
     });
-    box.appendChild(await text('Placeholder', 'Body/14 Regular', 'color/text-muted'));
-    add(c, await text('Label', 'Label/14 Medium'), box);
-    fixedWidth(c, 320);
-    fill(box);
-    c.appendChild(
-      state === 'Error'
-        ? await text('Error message', 'Caption/12 Regular', 'tone/danger-fg')
-        : await text('Hint text', 'Caption/12 Regular', 'color/text-muted'),
+    add(
+      selBox,
+      await text('All', 'Body/14 Regular'),
+      await text('▾', 'Body/14 Regular', 'color/text-muted'),
     );
-    fields.push(c);
+    add(sel, await text('Status', 'Label/14 Medium'), selBox);
+    fixedWidth(sel, 240);
+    fill(selBox);
+    if (state === 'Focus') focusRing(selBox);
+    selects.push(sel);
   }
-  C.textField = variants(fields, page, 'Text Field', 0, y);
-  C.textField.description =
-    'Maps to <TextField label hint error> / <TextArea> in src/components/ui/TextField.tsx';
-  y += C.textField.height + 48;
-
-  // Select
-  const sel = layout(figma.createComponent(), { name: 'Select', gap: 'space/1' });
-  const selBox = frame('Control', {
-    dir: 'HORIZONTAL',
-    padX: 'space/3',
-    padY: 'space/2',
-    radius: 'radius/md',
-    fill: 'color/surface',
-    stroke: 'color/border-strong',
-    justify: 'SPACE_BETWEEN',
-  });
-  add(
-    selBox,
-    await text('All', 'Body/14 Regular'),
-    await text('▾', 'Body/14 Regular', 'color/text-muted'),
-  );
-  add(sel, await text('Status', 'Label/14 Medium'), selBox);
-  fixedWidth(sel, 240);
-  fill(selBox);
-  sel.description =
+  C.select = variants(selects, page, 'Select', 0, y);
+  C.select.description =
     'Maps to <Select label options value onChange> in src/components/ui/Select.tsx (native <select>)';
-  page.appendChild(sel);
-  sel.x = 0;
-  sel.y = y;
-  C.select = sel;
-  y += sel.height + 48;
+  y += C.select.height + 48;
 
   // Stat Card
   const stat = layout(figma.createComponent(), {
@@ -428,6 +619,7 @@ async function buildComponents(page) {
     await text('TOTAL', 'Caption/12 Semibold', 'color/text-muted'),
   );
   fixedWidth(stat, 320);
+  stat.effectStyleId = E['Shadow/sm'].id;
   stat.description =
     'Card (src/components/ui/Card.tsx) with a large value and an uppercase label. Value is zero-padded (08).';
   page.appendChild(stat);
@@ -463,6 +655,7 @@ async function buildComponents(page) {
   add(right, pBadge, sBadge);
   add(card, left, right);
   fixedWidth(card, 1008);
+  card.effectStyleId = E['Shadow/sm'].id;
   card.description =
     'SupportRequestCard: <Card as="article"> with title (h3), meta line, Priority + Status <Badge>s.';
   page.appendChild(card);
@@ -487,7 +680,7 @@ async function buildComponents(page) {
     await text('No requests match your filters', 'Title/16 Semibold'),
     await text('Try a different search term or status.', 'Body/14 Regular', 'color/text-muted'),
   );
-  const emptyBtn = C.button.children.find((c) => c.name === 'Variant=Secondary').createInstance();
+  const emptyBtn = variant(C.button, BUTTON('Secondary')).createInstance();
   setText(emptyBtn, 0, 'Clear filters');
   empty.appendChild(emptyBtn);
   fixedWidth(empty, 1008);
@@ -513,7 +706,7 @@ async function buildComponents(page) {
     await text('Could not load support requests', 'Title/16 Semibold'),
     await text('The support service is unavailable.', 'Body/14 Regular'),
   );
-  const retry = C.button.children.find((c) => c.name === 'Variant=Secondary').createInstance();
+  const retry = variant(C.button, BUTTON('Secondary')).createInstance();
   setText(retry, 0, 'Try again');
   error.appendChild(retry);
   fixedWidth(error, 1008);
@@ -531,32 +724,22 @@ async function buildComponents(page) {
     radius: 'radius/lg',
     fill: 'color/surface',
   });
-  dialog.effects = [
-    {
-      type: 'DROP_SHADOW',
-      color: { r: 0.06, g: 0.09, b: 0.16, a: 0.12 },
-      offset: { x: 0, y: 8 },
-      radius: 24,
-      spread: 0,
-      visible: true,
-      blendMode: 'NORMAL',
-    },
-  ];
-  const titleField = C.textField.children.find((c) => c.name === 'State=Default').createInstance();
+  dialog.effectStyleId = E['Shadow/md'].id;
+  const titleField = variant(C.textField, 'State=Default').createInstance();
   setText(titleField, 0, 'Title');
   setText(titleField, 1, 'e.g. Export fails on Safari');
   setText(titleField, 2, '5–120 characters');
-  const descField = C.textField.children.find((c) => c.name === 'State=Default').createInstance();
+  const descField = variant(C.textArea, 'State=Default').createInstance();
   setText(descField, 0, 'Description');
   setText(descField, 1, 'What happened, and what did you expect?');
   setText(descField, 2, '10–2000 characters');
-  const prio = C.select.createInstance();
+  const prio = variant(C.select, 'State=Default').createInstance();
   setText(prio, 0, 'Priority');
   setText(prio, 1, 'Medium');
   const actions = frame('Actions', { dir: 'HORIZONTAL', gap: 'space/3', justify: 'MAX' });
-  const cancel = C.button.children.find((c) => c.name === 'Variant=Secondary').createInstance();
+  const cancel = variant(C.button, BUTTON('Secondary')).createInstance();
   setText(cancel, 0, 'Cancel');
-  const submit = C.button.children.find((c) => c.name === 'Variant=Primary').createInstance();
+  const submit = variant(C.button, BUTTON('Primary')).createInstance();
   setText(submit, 0, 'Submit Request');
   add(actions, cancel, submit);
   add(
@@ -611,7 +794,7 @@ async function dashboardShell(C, name) {
   fixedWidth(screen, 1200);
 
   const header = frame('Header', { dir: 'HORIZONTAL', justify: 'SPACE_BETWEEN', align: 'CENTER' });
-  const newBtn = C.button.children.find((c) => c.name === 'Variant=Primary').createInstance();
+  const newBtn = variant(C.button, BUTTON('Primary')).createInstance();
   setText(newBtn, 0, '+ New Request');
   add(header, await text('Support Requests', 'Display/28 Bold'), newBtn);
 
@@ -632,7 +815,7 @@ async function dashboardShell(C, name) {
   setText(search, 0, 'Search requests');
   setText(search, 1, '⌕  Search by title or ID…');
   search.findAll((n) => n.type === 'TEXT')[2].visible = false;
-  const status = C.select.createInstance();
+  const status = variant(C.select, 'State=Default').createInstance();
   setText(status, 0, 'Status');
   add(filters, search, status);
 
@@ -666,7 +849,7 @@ async function buildScreens(page, C) {
   // 2. New Request Dialog (over the dashboard)
   const overlay = figma.createFrame();
   overlay.name = 'New Request Dialog';
-  overlay.fills = [{ type: 'SOLID', color: { r: 0.06, g: 0.09, b: 0.16 }, opacity: 0.45 }];
+  overlay.fills = [paint('color/overlay')];
   overlay.layoutMode = 'VERTICAL';
   overlay.primaryAxisSizingMode = 'FIXED';
   overlay.counterAxisSizingMode = 'FIXED';
@@ -699,8 +882,11 @@ async function main() {
       figma.loadFontAsync({ family: 'Inter', style }),
     ),
   );
+  // The ▾ / ⌕ glyphs fall back to this font; it must be loaded before re-binding existing styles.
+  await figma.loadFontAsync({ family: 'Noto Sans Symbols2', style: 'Regular' }).catch(() => null);
   await createVariables();
   await createTextStyles();
+  await createEffectStyles();
   const pages = await resetPages();
   await buildFoundations(pages.Foundations);
   await figma.setCurrentPageAsync(pages.Components);

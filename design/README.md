@@ -20,9 +20,12 @@ Requires the **Figma desktop app** (development plugins don't run in the browser
 3. Select `design/figma-plugin/manifest.json` from this repo.
 4. Run **Plugins → Development → Support Desk DS Builder**.
 5. Result:
-   - **Foundations** page — color swatches, spacing scale, radius, type specimens
-   - **Components** page — Button (Primary/Secondary/Ghost), Badge (6 tones), Text Field (Default/Error),
-     Select, Stat Card, Request Card, Empty State, Error State, Dialog / New Request
+   - **Foundations** page — color swatches, spacing scale, radius, type specimens, type tokens,
+     elevation / focus / overlay
+   - **Components** page — Button (Primary/Secondary/Ghost × md/sm × Default/Hover/Focus/Disabled),
+     Badge (6 tones), Text Field and Text Area (Default/Error/Focus), Select (Default/Focus),
+     Stat Card, Request Card, Empty State, Error State, Dialog / New Request
+   - Effect styles **Shadow/sm**, **Shadow/md**, **Focus/ring**
    - **Screens** page — Support Requests Dashboard, New Request Dialog, Dashboard — Empty, Dashboard — Error
    - Local variables → collection **Support Desk DS** (open the Variables panel to show it)
 6. Right-click the **Support Requests Dashboard** frame → **Copy link to selection**. That URL (with
